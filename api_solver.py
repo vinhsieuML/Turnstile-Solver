@@ -208,13 +208,13 @@ class TurnstileAPIServer:
             if self.debug:
                 logger.debug(f"Browser {index}: Starting Turnstile response retrieval loop")
 
-            for _ in range(20):
+            for _ in range(15):
                 try:
                     turnstile_check = await page.input_value("[name=cf-turnstile-response]", timeout=2000)
                     if turnstile_check == "":
                         if self.debug:
                             logger.debug(f"Browser {index}: Attempt {_} - No Turnstile response yet")
-                        await asyncio.sleep(0.5)
+                        await asyncio.sleep(1)
                     else:
                         elapsed_time = round(time.time() - start_time, 3)
 
