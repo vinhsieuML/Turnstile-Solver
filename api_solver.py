@@ -128,7 +128,6 @@ class TurnstileAPIServer:
         self.app.route('/')(self.index)
 
     @staticmethod
-
     async def process_jandt(self):
         """Return the rendered HTML of an allowed page after ten seconds."""
         url = request.args.get("url")
