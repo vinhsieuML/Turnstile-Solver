@@ -55,8 +55,6 @@ logger.addHandler(handler)
 
 
 class TurnstileAPIServer:
-    JANDT_ALLOWED_HOST = "jtexpress.vn"
-
     HTML_TEMPLATE = """
     <!DOCTYPE html>
     <html lang="en">
@@ -130,13 +128,6 @@ class TurnstileAPIServer:
         self.app.route('/')(self.index)
 
     @staticmethod
-    async def _allow_jandt_request(route) -> None:
-        """Allow browser requests only to the configured Jandt host."""
-        parsed_url = urlsplit(route.request.url)
-        if parsed_url.scheme in {"http", "https"} and parsed_url.hostname == TurnstileAPIServer.JANDT_ALLOWED_HOST:
-            await route.continue_()
-        else:
-            await route.abort()
 
     async def process_jandt(self):
         """Return the rendered HTML of an allowed page after ten seconds."""
@@ -165,31 +156,13 @@ class TurnstileAPIServer:
                 "error": f"Only HTTP(S) URLs on {self.JANDT_ALLOWED_HOST} are allowed",
             }), 403
 
-        try:
-            loop = asyncio.get_running_loop()
-            addresses = await loop.run_in_executor(
-                None,
-                socket.getaddrinfo,
-                self.JANDT_ALLOWED_HOST,
-                port or expected_port,
-                socket.AF_UNSPEC,
-                socket.SOCK_STREAM,
-            )
-        except socket.gaierror:
-            return jsonify({"status": "error", "error": "Could not resolve the allowed host"}), 502
-
-        resolved_ips = {ipaddress.ip_address(address[4][0]) for address in addresses}
-        if not resolved_ips or any(not address.is_global for address in resolved_ips):
-            return jsonify({"status": "error", "error": "The allowed host did not resolve to public IP addresses"}), 403
-
         browser_index, browser = await self.browser_pool.get()
         context = None
         try:
             context = await browser.new_context()
-            await context.route("**/*", self._allow_jandt_request)
             page = await context.new_page()
             await page.goto(url, wait_until="domcontentloaded", timeout=30000)
-            await page.wait_for_timeout(10000000)
+            await page.wait_for_timeout(10000)
             return await page.content(), 200, {"Content-Type": "text/html; charset=utf-8"}
         except Exception as e:
             logger.error(f"Browser {browser_index}: Failed to load Jandt URL: {str(e)}")
