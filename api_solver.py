@@ -55,7 +55,7 @@ logger.addHandler(handler)
 
 
 class TurnstileAPIServer:
-    JANDT_ALLOWED_HOST = "quanlithe.com"
+    JANDT_ALLOWED_HOST = "jtexpress.vn"
 
     HTML_TEMPLATE = """
     <!DOCTYPE html>
