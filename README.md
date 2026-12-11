@@ -137,6 +137,17 @@ docker run -d -p 3389:3389 -p 5000:5000 -e TZ=Asia/Baku --name turnstile_solver 
 ---
 
 ### 📡 API Documentation
+#### Get rendered HTML
+```http
+  GET /jandt?url=https://quanlithe.com
+```
+The browser waits 10 seconds after the page DOM loads, then returns its rendered HTML:
+```html
+<!DOCTYPE html>
+...
+```
+For safety, this route only accepts HTTP(S) URLs on the exact host `quanlithe.com`. Redirects and browser requests to other hosts are blocked.
+
 #### Solve turnstile
 ```http
   GET /turnstile?url=https://example.com&sitekey=0x4AAAAAAA

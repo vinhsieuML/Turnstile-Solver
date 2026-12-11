@@ -7,6 +7,9 @@ import random
 import logging
 import asyncio
 import argparse
+import ipaddress
+import socket
+from urllib.parse import urlsplit
 from quart import Quart, request, jsonify
 from camoufox.async_api import AsyncCamoufox
 from patchright.async_api import async_playwright
@@ -52,6 +55,8 @@ logger.addHandler(handler)
 
 
 class TurnstileAPIServer:
+    JANDT_ALLOWED_HOST = "quanlithe.com"
+
     HTML_TEMPLATE = """
     <!DOCTYPE html>
     <html lang="en">
@@ -120,8 +125,81 @@ class TurnstileAPIServer:
         """Set up the application routes."""
         self.app.before_serving(self._startup)
         self.app.route('/turnstile', methods=['GET'])(self.process_turnstile)
+        self.app.route('/jandt', methods=['GET'])(self.process_jandt)
         self.app.route('/result', methods=['GET'])(self.get_result)
         self.app.route('/')(self.index)
+
+    @staticmethod
+    async def _allow_jandt_request(route) -> None:
+        """Allow browser requests only to the configured Jandt host."""
+        parsed_url = urlsplit(route.request.url)
+        if parsed_url.scheme in {"http", "https"} and parsed_url.hostname == TurnstileAPIServer.JANDT_ALLOWED_HOST:
+            await route.continue_()
+        else:
+            await route.abort()
+
+    async def process_jandt(self):
+        """Return the rendered HTML of an allowed page after ten seconds."""
+        url = request.args.get("url")
+        if not url:
+            return jsonify({"status": "error", "error": "'url' is required"}), 400
+        if len(url) > 2048:
+            return jsonify({"status": "error", "error": "URL must be 2048 characters or fewer"}), 400
+
+        try:
+            parsed_url = urlsplit(url)
+            port = parsed_url.port
+        except ValueError:
+            return jsonify({"status": "error", "error": "Invalid URL"}), 400
+
+        expected_port = 443 if parsed_url.scheme == "https" else 80
+        if (
+            parsed_url.scheme not in {"http", "https"}
+            or parsed_url.hostname != self.JANDT_ALLOWED_HOST
+            or parsed_url.username is not None
+            or parsed_url.password is not None
+            or (port is not None and port != expected_port)
+        ):
+            return jsonify({
+                "status": "error",
+                "error": f"Only HTTP(S) URLs on {self.JANDT_ALLOWED_HOST} are allowed",
+            }), 403
+
+        try:
+            loop = asyncio.get_running_loop()
+            addresses = await loop.run_in_executor(
+                None,
+                socket.getaddrinfo,
+                self.JANDT_ALLOWED_HOST,
+                port or expected_port,
+                socket.AF_UNSPEC,
+                socket.SOCK_STREAM,
+            )
+        except socket.gaierror:
+            return jsonify({"status": "error", "error": "Could not resolve the allowed host"}), 502
+
+        resolved_ips = {ipaddress.ip_address(address[4][0]) for address in addresses}
+        if not resolved_ips or any(not address.is_global for address in resolved_ips):
+            return jsonify({"status": "error", "error": "The allowed host did not resolve to public IP addresses"}), 403
+
+        browser_index, browser = await self.browser_pool.get()
+        context = None
+        try:
+            context = await browser.new_context()
+            await context.route("**/*", self._allow_jandt_request)
+            page = await context.new_page()
+            await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+            await page.wait_for_timeout(10000)
+            return await page.content(), 200, {"Content-Type": "text/html; charset=utf-8"}
+        except Exception as e:
+            logger.error(f"Browser {browser_index}: Failed to load Jandt URL: {str(e)}")
+            return jsonify({"status": "error", "error": "Failed to load the requested page"}), 502
+        finally:
+            try:
+                if context is not None:
+                    await context.close()
+            finally:
+                await self.browser_pool.put((browser_index, browser))
 
     async def _startup(self) -> None:
         """Initialize the browser and page pool on startup."""
@@ -305,6 +383,9 @@ class TurnstileAPIServer:
 
                     <p class="mb-4 text-gray-300">To use the turnstile service, send a GET request to 
                        <code class="bg-red-700 text-white px-2 py-1 rounded">/turnstile</code> with the following query parameters:</p>
+                    <p class="mb-4 text-gray-300">To retrieve rendered HTML, send a GET request to
+                       <code class="bg-red-700 text-white px-2 py-1 rounded">/jandt?url=https://quanlithe.com</code>.
+                       This route only allows requests to <strong>quanlithe.com</strong>.</p>
 
                     <ul class="list-disc pl-6 mb-6 text-gray-300">
                         <li><strong>url</strong>: The URL where Turnstile is to be validated</li>
