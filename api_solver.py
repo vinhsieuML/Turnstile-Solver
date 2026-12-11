@@ -55,6 +55,8 @@ logger.addHandler(handler)
 
 
 class TurnstileAPIServer:
+    JANDT_ALLOWED_HOST = "jtexpress.vn"
+
     HTML_TEMPLATE = """
     <!DOCTYPE html>
     <html lang="en">
@@ -129,31 +131,10 @@ class TurnstileAPIServer:
 
     @staticmethod
     async def process_jandt(self):
-        """Return the rendered HTML of an allowed page after ten seconds."""
+        """Return the rendered HTML of a page after ten seconds."""
         url = request.args.get("url")
         if not url:
             return jsonify({"status": "error", "error": "'url' is required"}), 400
-        if len(url) > 2048:
-            return jsonify({"status": "error", "error": "URL must be 2048 characters or fewer"}), 400
-
-        try:
-            parsed_url = urlsplit(url)
-            port = parsed_url.port
-        except ValueError:
-            return jsonify({"status": "error", "error": "Invalid URL"}), 400
-
-        expected_port = 443 if parsed_url.scheme == "https" else 80
-        if (
-            parsed_url.scheme not in {"http", "https"}
-            or parsed_url.hostname != self.JANDT_ALLOWED_HOST
-            or parsed_url.username is not None
-            or parsed_url.password is not None
-            or (port is not None and port != expected_port)
-        ):
-            return jsonify({
-                "status": "error",
-                "error": f"Only HTTP(S) URLs on {self.JANDT_ALLOWED_HOST} are allowed",
-            }), 403
 
         browser_index, browser = await self.browser_pool.get()
         context = None
