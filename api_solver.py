@@ -189,7 +189,7 @@ class TurnstileAPIServer:
             await context.route("**/*", self._allow_jandt_request)
             page = await context.new_page()
             await page.goto(url, wait_until="domcontentloaded", timeout=30000)
-            await page.wait_for_timeout(10000)
+            await page.wait_for_timeout(10000000)
             return await page.content(), 200, {"Content-Type": "text/html; charset=utf-8"}
         except Exception as e:
             logger.error(f"Browser {browser_index}: Failed to load Jandt URL: {str(e)}")
